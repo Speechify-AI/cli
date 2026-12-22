@@ -17,7 +17,7 @@ speechify say [text] [options]
 ## Options
 
 - `-v, --voice <id>` — voice id (see `speechify voices list`) (default: `george`)
-- `--model <model>` — synthesis model (choices: `simba-english`, `simba-multilingual`, `simba-3.0`, `simba-3.2`)
+- `--model <model>` — synthesis model (choices: `simba-english`, `simba-multilingual`, `simba-3.0`, `simba-3.2`, `simba-3.5`)
 - `-f, --format <format>` — output audio format (choices: `wav`, `mp3`, `ogg`, `aac`, `pcm`; default: `mp3`)
 - `--language <locale>` — input language, e.g. en-US
 - `-o, --out <path>` — output file (default ./speech.<format>); "-" writes raw audio to stdout
