@@ -1,5 +1,5 @@
-import type { Speechify, SpeechifyClient } from "@speechify/api";
 import { describe, expect, it } from "vitest";
+import type { SpeechifyClient, SpeechRequest, StreamRequest } from "./client.js";
 import { CliError } from "./errors.js";
 import {
   assertSpeechInput,
@@ -12,19 +12,16 @@ import {
   synthesize,
 } from "./speech.js";
 
-// Minimal fake matching only the surface synthesize() touches (client.audio.speech).
-function fakeClient(capture: (req: Speechify.GetSpeechRequest) => void): SpeechifyClient {
+// Minimal fake matching only the surface synthesize() touches (client.speech).
+function fakeClient(capture: (req: SpeechRequest) => void): SpeechifyClient {
   return {
-    audio: {
-      speech: async (req: Speechify.GetSpeechRequest) => {
-        capture(req);
-        return {
-          audio_data: Buffer.from("audio-bytes").toString("base64"),
-          audio_format: req.audio_format ?? "mp3",
-          billable_characters_count: 11,
-          speech_marks: { chunks: [], start: 0, end: 0, start_time: 0, end_time: 0, type: "word", value: "" },
-        };
-      },
+    speech: async (req: SpeechRequest) => {
+      capture(req);
+      return {
+        audio_data: Buffer.from("audio-bytes").toString("base64"),
+        audio_format: req.audio_format,
+        billable_characters_count: 11,
+      };
     },
   } as unknown as SpeechifyClient;
 }
@@ -63,7 +60,7 @@ describe("assertSpeechInput", () => {
 
 describe("synthesize", () => {
   it("maps options to the snake_case request and decodes base64 audio", async () => {
-    let captured: Speechify.GetSpeechRequest | undefined;
+    let captured: SpeechRequest | undefined;
     const result = await synthesize(
       fakeClient((req) => {
         captured = req;
@@ -81,7 +78,7 @@ describe("synthesize", () => {
   });
 
   it("applies default voice and format and omits options when unset", async () => {
-    let captured: Speechify.GetSpeechRequest | undefined;
+    let captured: SpeechRequest | undefined;
     await synthesize(
       fakeClient((req) => {
         captured = req;
@@ -95,36 +92,26 @@ describe("synthesize", () => {
   });
 });
 
-// Minimal fake of the surface streamSpeech() touches: client.audio.stream(req)
-// returns an HttpResponsePromise, unwrapped with withRawResponse().
+// Minimal fake of the surface streamSpeech() touches (client.stream).
 function fakeStreamClient(options: {
-  capture?: (req: Speechify.StreamAudioRequest) => void;
+  capture?: (body: StreamRequest, accept?: string) => void;
   chunks?: string[];
   headers?: Record<string, string>;
   bodyIsNull?: boolean;
 }): SpeechifyClient {
   const encoder = new TextEncoder();
   return {
-    audio: {
-      stream: (req: Speechify.StreamAudioRequest) => ({
-        withRawResponse: async () => {
-          options.capture?.(req);
-          return {
-            data: {
-              stream: () =>
-                options.bodyIsNull
-                  ? null
-                  : new ReadableStream<Uint8Array>({
-                      start(controller) {
-                        for (const chunk of options.chunks ?? ["audio"]) controller.enqueue(encoder.encode(chunk));
-                        controller.close();
-                      },
-                    }),
+    stream: async (body: StreamRequest, accept?: string) => {
+      options.capture?.(body, accept);
+      const audio = options.bodyIsNull
+        ? null
+        : new ReadableStream<Uint8Array>({
+            start(controller) {
+              for (const chunk of options.chunks ?? ["audio"]) controller.enqueue(encoder.encode(chunk));
+              controller.close();
             },
-            rawResponse: { headers: new Headers(options.headers ?? {}) },
-          };
-        },
-      }),
+          });
+      return new Response(audio, { headers: options.headers });
     },
   } as unknown as SpeechifyClient;
 }
@@ -209,18 +196,18 @@ describe("describeStreamAudio", () => {
 
 describe("streamSpeech", () => {
   it("sends the container as the Accept header and defaults the voice", async () => {
-    let captured: Speechify.StreamAudioRequest | undefined;
+    let captured: { body: StreamRequest; accept?: string } | undefined;
     const result = await streamSpeech(
       fakeStreamClient({
-        capture: (req) => {
-          captured = req;
+        capture: (body, accept) => {
+          captured = { body, accept };
         },
         headers: { "content-type": "audio/mpeg", "speechify-request-id": "req_123" },
       }),
       { input: "hello" },
     );
 
-    expect(captured?.Accept).toBe("audio/mpeg");
+    expect(captured?.accept).toBe("audio/mpeg");
     expect(captured?.body.output_format).toBeUndefined();
     expect(captured?.body.voice_id).toBe("george");
     expect(captured?.body.options).toBeUndefined();
@@ -230,11 +217,11 @@ describe("streamSpeech", () => {
   });
 
   it("sends output_format instead of Accept, since it overrides the header server-side", async () => {
-    let captured: Speechify.StreamAudioRequest | undefined;
+    let captured: { body: StreamRequest; accept?: string } | undefined;
     const result = await streamSpeech(
       fakeStreamClient({
-        capture: (req) => {
-          captured = req;
+        capture: (body, accept) => {
+          captured = { body, accept };
         },
         headers: { "content-type": "audio/basic" },
       }),
@@ -242,7 +229,7 @@ describe("streamSpeech", () => {
     );
 
     expect(captured?.body.output_format).toBe("ulaw_8000");
-    expect(captured?.Accept).toBeUndefined();
+    expect(captured?.accept).toBeUndefined();
     expect(captured?.body.voice_id).toBe("henry");
     expect(captured?.body.model).toBe("simba-3.2");
     expect(captured?.body.language).toBe("en-US");
@@ -250,11 +237,11 @@ describe("streamSpeech", () => {
   });
 
   it("maps the normalization options and omits the ones left unset", async () => {
-    let captured: Speechify.StreamAudioRequest | undefined;
+    let captured: { body: StreamRequest; accept?: string } | undefined;
     await streamSpeech(
       fakeStreamClient({
-        capture: (req) => {
-          captured = req;
+        capture: (body, accept) => {
+          captured = { body, accept };
         },
       }),
       { input: "hello", textNormalization: false },

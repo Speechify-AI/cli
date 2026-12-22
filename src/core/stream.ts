@@ -1,6 +1,6 @@
 // Reading a chunked HTTP body without buffering it.
 //
-// Both `fetchWithTimeout` and the SDK bound *time-to-first-response* only: once
+// Both `fetchWithTimeout` and the typed client bound *time-to-first-response* only: once
 // the response headers land the timer is cleared, so a server that answers and
 // then goes quiet would hang the CLI forever. Every streamed body therefore gets
 // its own stall timeout, measured as the gap between consecutive chunks rather

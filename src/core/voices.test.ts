@@ -1,6 +1,6 @@
-import { type SpeechifyClient, SpeechifyError } from "@speechify/api";
 import { describe, expect, it } from "vitest";
-import { CliError, ExitCode, normalizeError } from "./errors.js";
+import type { SpeechifyClient } from "./client.js";
+import { ApiError, CliError, ExitCode, normalizeError } from "./errors.js";
 import { filterVoices, getVoice, listVoices, type VoiceSummary } from "./voices.js";
 
 const voice = (over: Partial<VoiceSummary>): VoiceSummary => ({
@@ -52,8 +52,8 @@ describe("listVoices", () => {
   /** Fake client whose paginated list yields the given wire voices. */
   function listClient(wire: unknown[]): SpeechifyClient {
     return {
-      voices: {
-        list: async () => wire[Symbol.iterator](),
+      async *listVoices() {
+        yield* wire;
       },
     } as unknown as SpeechifyClient;
   }
@@ -123,30 +123,21 @@ const GEORGE_WIRE = {
   tags: ["timbre:warm", "use-case:podcast"],
 };
 
-interface GetCall {
-  voice_id: string;
-}
-
-/** Minimal fake matching only the surface getVoice() touches (client.voices.get). */
-function fakeClient(
-  respond: (req: GetCall) => unknown,
-  calls: GetCall[] = [],
-): { client: SpeechifyClient; calls: GetCall[] } {
+/** Minimal fake matching only the surface getVoice() touches (client.getVoice). */
+function fakeClient(respond: () => unknown, calls: string[] = []): { client: SpeechifyClient; calls: string[] } {
   return {
     calls,
     client: {
-      voices: {
-        get: async (req: GetCall) => {
-          calls.push(req);
-          return respond(req);
-        },
+      getVoice: async (voiceId: string) => {
+        calls.push(voiceId);
+        return respond();
       },
     } as unknown as SpeechifyClient,
   };
 }
 
-const notFound = (): SpeechifyError =>
-  new SpeechifyError({
+const notFound = (): ApiError =>
+  new ApiError({
     statusCode: 404,
     body: { error: { code: "voice_not_found", message: "Voice not found." }, request_id: "req_404" },
   });
@@ -176,16 +167,16 @@ describe("getVoice", () => {
     });
   });
 
-  it("sends the id as the voice_id path parameter", async () => {
+  it("requests the id it was given", async () => {
     const { client, calls } = fakeClient(() => GEORGE_WIRE);
     await getVoice(client, "george");
-    expect(calls).toEqual([{ voice_id: "george" }]);
+    expect(calls).toEqual(["george"]);
   });
 
   it("trims surrounding whitespace off the id before requesting it", async () => {
     const { client, calls } = fakeClient(() => ({ ...GEORGE_WIRE, id: "george" }));
     await getVoice(client, "  george\n");
-    expect(calls).toEqual([{ voice_id: "george" }]);
+    expect(calls).toEqual(["george"]);
   });
 
   it('treats an empty avatar_image ("" from the live catalog) as absent', async () => {
@@ -265,12 +256,12 @@ describe("getVoice", () => {
     expect((err as CliError).message).toContain('"nope"');
     expect((err as CliError).message).toContain("speechify voices list");
     // The original survives for anyone unwrapping the chain.
-    expect((err as CliError).cause).toBeInstanceOf(SpeechifyError);
+    expect((err as CliError).cause).toBeInstanceOf(ApiError);
   });
 
   it("wraps a 404 whose body is not JSON, falling back to the voice_not_found code", async () => {
     const { client } = fakeClient(() => {
-      throw new SpeechifyError({ statusCode: 404, body: "<html>404 Not Found</html>" });
+      throw new ApiError({ statusCode: 404, body: "<html>404 Not Found</html>" });
     });
     await expect(getVoice(client, "nope")).rejects.toMatchObject({
       name: "CliError",
@@ -281,7 +272,7 @@ describe("getVoice", () => {
   });
 
   it("leaves a 404 carrying some other error code alone, so its own message survives", async () => {
-    const other = new SpeechifyError({
+    const other = new ApiError({
       statusCode: 404,
       body: { error: { code: "workspace_not_found", message: "Workspace not found." } },
     });
@@ -292,7 +283,7 @@ describe("getVoice", () => {
   });
 
   it("propagates a non-404 API failure unchanged", async () => {
-    const unauthorized = new SpeechifyError({
+    const unauthorized = new ApiError({
       statusCode: 401,
       body: { error: { code: "unauthorized", message: "Invalid credentials." } },
     });
@@ -303,7 +294,7 @@ describe("getVoice", () => {
   });
 
   it("propagates a 429 unchanged, so normalizeError can map it to a retry-later exit", async () => {
-    const limited = new SpeechifyError({
+    const limited = new ApiError({
       statusCode: 429,
       body: { error: { code: "rate_limited", message: "Too many requests." } },
     });

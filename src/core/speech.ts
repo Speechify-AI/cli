@@ -1,14 +1,13 @@
 // Shared text-to-speech service, covering both synthesis routes:
 //   POST /v1/audio/speech  — synthesize(),   one JSON response, up to 2,000 chars
 //   POST /v1/audio/stream  — streamSpeech(), raw chunked audio, up to 20,000 chars
-// The `say` command calls these; it never talks to the SDK directly.
-import type { Speechify, SpeechifyClient } from "@speechify/api";
+// The `say` command calls these; it never talks to the client directly.
+import type { SpeechifyClient, SpeechRequest, StreamRequest } from "./client.js";
 import { CliError, ExitCode } from "./errors.js";
 
-export type AudioFormat = Speechify.GetSpeechRequest.AudioFormat;
-export type SpeechModel = Speechify.GetSpeechRequest.Model;
+export const AUDIO_FORMATS = ["wav", "mp3", "ogg", "aac", "pcm"] as const;
+export type AudioFormat = (typeof AUDIO_FORMATS)[number];
 
-export const AUDIO_FORMATS = ["wav", "mp3", "ogg", "aac", "pcm"] as const satisfies readonly AudioFormat[];
 export const SPEECH_MODELS = [
   "simba-english",
   "simba-multilingual",
@@ -16,7 +15,8 @@ export const SPEECH_MODELS = [
   // The recommended Simba 3 model (streaming-native, lower TTFB). English-only
   // for now — non-English voices 400 until multilingual ships.
   "simba-3.2",
-] as const satisfies readonly SpeechModel[];
+] as const;
+export type SpeechModel = (typeof SPEECH_MODELS)[number];
 
 export const DEFAULT_VOICE = "george";
 export const DEFAULT_FORMAT: AudioFormat = "mp3";
@@ -78,7 +78,7 @@ export async function synthesize(client: SpeechifyClient, opts: SynthOptions): P
   assertSpeechInput(opts.input);
 
   const hasOptions = opts.loudnessNormalization !== undefined || opts.textNormalization !== undefined;
-  const request: Speechify.GetSpeechRequest = {
+  const request: SpeechRequest = {
     input: opts.input,
     voice_id: opts.voiceId ?? DEFAULT_VOICE,
     audio_format: opts.format ?? DEFAULT_FORMAT,
@@ -94,12 +94,10 @@ export async function synthesize(client: SpeechifyClient, opts: SynthOptions): P
       : {}),
   };
 
-  const response = await client.audio.speech(request);
+  const response = await client.speech(request);
   return {
     audio: Buffer.from(response.audio_data, "base64"),
-    // v3 widened the response AudioFormat with "ulaw", which the CLI never
-    // requests (see AUDIO_FORMATS); the echo is one of the 5 request formats,
-    // so narrow it back to the request union.
+    // The API echoes the requested format, which is always one of AUDIO_FORMATS.
     format: response.audio_format as AudioFormat,
     billableCharacters: response.billable_characters_count,
   };
@@ -119,7 +117,7 @@ export type StreamFormat = (typeof STREAM_FORMATS)[number];
 
 export const DEFAULT_STREAM_FORMAT: StreamFormat = "mp3";
 
-const STREAM_ACCEPT: Record<StreamFormat, Speechify.StreamAudioRequestAccept> = {
+const STREAM_ACCEPT: Record<StreamFormat, string> = {
   mp3: "audio/mpeg",
   ogg: "audio/ogg",
   aac: "audio/aac",
@@ -127,7 +125,6 @@ const STREAM_ACCEPT: Record<StreamFormat, Speechify.StreamAudioRequestAccept> = 
 };
 
 /** Explicit `codec_sampleRate[_bitrate]` formats, which override the Accept header. */
-export type StreamOutputFormat = Speechify.AudioStreamOutputFormat;
 export const STREAM_OUTPUT_FORMATS = [
   "pcm_8000",
   "pcm_16000",
@@ -148,7 +145,8 @@ export const STREAM_OUTPUT_FORMATS = [
   "ulaw_8000",
   "ogg_24000",
   "aac_24000",
-] as const satisfies readonly StreamOutputFormat[];
+] as const;
+export type StreamOutputFormat = (typeof STREAM_OUTPUT_FORMATS)[number];
 
 /** Codecs the streaming route can emit. `ulaw` is reachable only via output_format. */
 const STREAM_CODECS = ["mp3", "ogg", "aac", "pcm", "ulaw"] as const;
@@ -269,7 +267,7 @@ export async function streamSpeech(client: SpeechifyClient, opts: StreamSpeechOp
   assertStreamFormatChoice(opts.format, opts.outputFormat);
 
   const hasOptions = opts.loudnessNormalization !== undefined || opts.textNormalization !== undefined;
-  const requestBody: Speechify.GetStreamRequest = {
+  const request: StreamRequest = {
     input: opts.input,
     voice_id: opts.voiceId ?? DEFAULT_VOICE,
     ...(opts.outputFormat ? { output_format: opts.outputFormat } : {}),
@@ -285,19 +283,14 @@ export async function streamSpeech(client: SpeechifyClient, opts: StreamSpeechOp
       : {}),
   };
 
-  // v4 splits the stream request: the Accept header rides alongside the body,
-  // not inside it. Send exactly one selector — output_format in the body when
-  // given, otherwise the Accept header (output_format overrides it server-side).
-  const request: Speechify.StreamAudioRequest = {
-    ...(opts.outputFormat ? {} : { Accept: STREAM_ACCEPT[opts.format ?? DEFAULT_STREAM_FORMAT] }),
-    body: requestBody,
-  };
+  // Send exactly one selector: output_format in the body when given, otherwise the
+  // Accept header (output_format overrides it server-side).
+  const accept = opts.outputFormat ? undefined : STREAM_ACCEPT[opts.format ?? DEFAULT_STREAM_FORMAT];
 
-  const { data, rawResponse } = await client.audio.stream(request).withRawResponse();
-  const requestId = rawResponse.headers.get("speechify-request-id") ?? undefined;
-  const contentType = rawResponse.headers.get("content-type") ?? undefined;
+  const { headers, body } = await client.stream(request, accept);
+  const requestId = headers.get("speechify-request-id") ?? undefined;
+  const contentType = headers.get("content-type") ?? undefined;
 
-  const body = data.stream();
   if (!body) {
     throw new CliError("The streaming response carried no body.", {
       exitCode: ExitCode.UNAVAILABLE,

@@ -1,8 +1,8 @@
 # SpeechifyAI CLI
 
 > A command-line companion to the **Speechify API**. Authenticate with an API
-> key and drive the API from the terminal. TypeScript, built on the published
-> `@speechify/api` SDK for TTS.
+> key and drive the API from the terminal. TypeScript, calling the API with the
+> built-in `fetch`.
 
 This is a **standalone repo**, intentionally separate from the Speechify API
 monorepo (which holds the server, console, and `swagger.yaml` contract). If that
@@ -34,7 +34,7 @@ credential.
 - `auth/session.ts#resolveAuth` is the single resolver → `AuthContext { bearer,
   baseUrl, apiVersion, keySource }`. Precedence: `--api-key` → `$SPEECHIFY_API_KEY`
   → stored key.
-- `login` validates the key against the API (a `voices.list()` call) before
+- `login` validates the key against the API (a `listVoices()` call) before
   storing it, so a bad key never clobbers a working one.
 
 ## Architecture
@@ -45,7 +45,7 @@ src/
   auth/
     session.ts      resolveAuth() → AuthContext (the single auth source)
   core/
-    client.ts       @speechify/api SDK client (TTS), fed the API-key bearer
+    client.ts       typed API client over fetch (timeouts, retries, pagination)
     errors.ts       CliError + normalizeError + apiErrorFromResponse; sysexits codes
     speech.ts / voices.ts   service layer
   mcp/
@@ -58,7 +58,7 @@ src/
 ```
 
 **`core/` + `auth/session.ts` are the single source of truth.** Commands are thin
-adapters — never call the SDK or fetch directly from a command.
+adapters: never call fetch directly from a command.
 
 ## Conventions
 
@@ -128,18 +128,25 @@ Practical consequences:
   interactive walk can't branch on it either. Prefer a subcommand with its own
   flat input set, or extend `InputField` deliberately.
 
-## `@speechify/api` SDK facts (v4)
+## API client facts
 
-`new SpeechifyClient({ auth: { token: <bearer> }, headers })` (v3 dropped
-`apiKey`); methods are `client.audio.speech(...)` / `client.voices.list()` (NOT
-`client.tts.*`). Fields
-are **snake_case** (`voice_id`, `audio_format`). `voices.list()` returns a
-paginated `Page` — an **async iterable**, iterated with `for await (const voice
-of client.voices.list())` in `core/voices.ts` (follows pages to exhaustion).
-`client.audio.stream(req)` takes a **wrapper** `{ Accept?, body: GetStreamRequest }`:
-v4 hoisted the streaming Accept header out of the body, so synthesis params
-(`input`, `voice_id`, `output_format`, `model`, …) go inside `body` and the
-container header sits beside it (see `streamSpeech` in `core/speech.ts`).
-`SpeechifyError` carries `.statusCode` + `.body` (the
-`{ error: { code, message, fields }, request_id }` envelope). The Bearer is the
-Speechify API key (`sk_…`); `core/client.ts` passes it as `auth: { token }`.
+`core/client.ts` calls the API with the built-in `fetch`; there is no SDK
+dependency. `createClient({ bearer, baseUrl })` returns four methods, one per
+endpoint the typed commands use: `speech`, `stream`, `listVoices`, `getVoice`.
+
+- Wire types are hand-written there, **snake_case**, and limited to the fields the
+  CLI sends or reads. The contract is `apps/server/swagger.yaml` in the API monorepo.
+- Every request sends `Authorization: Bearer <key>`, `Speechify-Version` and
+  `User-Agent: speechify-cli/<version>`. The version is pinned to the one the wire
+  types describe, so `--api-version` changes only the raw `api` command.
+- 408, 429 and 5xx are retried twice, after `Retry-After` when the server sends it,
+  else after about 1 s and 2 s. A failed connection or a timeout is not retried.
+- The timeout (`resolveTimeoutSeconds`) covers each attempt up to its response
+  headers. Streamed bodies are bounded separately, in `core/stream.ts`.
+- `listVoices()` is an async iterable that follows `next_cursor` only while the
+  caller keeps iterating.
+- `stream(body, accept)` resolves at the headers with the raw `Response`. Send
+  either an `Accept` container or `output_format`, never both.
+- An error status throws `ApiError` (`core/errors.ts`) with `.statusCode` and
+  `.body`, the `{ error: { code, message, fields }, request_id }` envelope, or the
+  raw text when a proxy answered instead of the API.

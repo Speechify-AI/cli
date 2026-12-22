@@ -1,9 +1,5 @@
 // Shared voice-catalog service, backing `voices list` and `voices get`.
-//
-// The installed @speechify/api (v4) exposes GET /v1/voices as a paginated Page
-// (async iterable) instead of a bare array, so we `for await` over it and follow
-// pages until exhaustion.
-import type { Speechify, SpeechifyClient } from "@speechify/api";
+import type { SpeechifyClient, WireVoice } from "./client.js";
 import { CliError, ExitCode, normalizeError } from "./errors.js";
 
 // Safety ceiling on how many voices we accumulate from the paginated catalog, so a
@@ -25,7 +21,7 @@ export interface VoiceSummary {
 
 export async function listVoices(client: SpeechifyClient): Promise<VoiceSummary[]> {
   const summaries: VoiceSummary[] = [];
-  for await (const voice of await client.voices.list()) {
+  for await (const voice of client.listVoices()) {
     summaries.push({
       id: voice.id,
       displayName: voice.display_name,
@@ -109,7 +105,7 @@ function optionalText(value: string | null | undefined): string | undefined {
   return value ? value : undefined;
 }
 
-function toVoiceDetail(wire: Speechify.GetVoice): VoiceDetail {
+function toVoiceDetail(wire: WireVoice): VoiceDetail {
   return {
     id: wire.id,
     displayName: wire.display_name,
@@ -157,7 +153,7 @@ function assertVoiceId(voiceId: string): string {
 export async function getVoice(client: SpeechifyClient, voiceId: string): Promise<VoiceDetail> {
   const id = assertVoiceId(voiceId);
   try {
-    return toVoiceDetail(await client.voices.get({ voice_id: id }));
+    return toVoiceDetail(await client.getVoice(id));
   } catch (err) {
     const problem = normalizeError(err);
     // Everything but a not-found propagates untouched: 401, 429, 5xx, a timeout.

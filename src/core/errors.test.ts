@@ -1,6 +1,5 @@
-import { SpeechifyError } from "@speechify/api";
 import { describe, expect, it } from "vitest";
-import { CliError, ExitCode, NeedsInputError, normalizeError } from "./errors.js";
+import { ApiError, CliError, ExitCode, NeedsInputError, normalizeError } from "./errors.js";
 
 describe("NeedsInputError", () => {
   it("carries exit code 2 and the structured spec", () => {
@@ -27,7 +26,7 @@ describe("normalizeError", () => {
   });
 
   it("extracts the API envelope and maps 401 to NO_PERM", () => {
-    const err = new SpeechifyError({
+    const err = new ApiError({
       statusCode: 401,
       body: { error: { code: "unauthorized", message: "Invalid API key" }, request_id: "req_abc" },
     });
@@ -41,13 +40,23 @@ describe("normalizeError", () => {
   });
 
   it("maps 400 to DATA_ERR and 429 to TEMP_FAIL", () => {
-    const badRequest = new SpeechifyError({ statusCode: 400, body: { error: { code: "bad_request", message: "x" } } });
-    const rateLimited = new SpeechifyError({
+    const badRequest = new ApiError({ statusCode: 400, body: { error: { code: "bad_request", message: "x" } } });
+    const rateLimited = new ApiError({
       statusCode: 429,
       body: { error: { code: "rate_limited", message: "y" } },
     });
     expect(normalizeError(badRequest).exitCode).toBe(ExitCode.DATA_ERR);
     expect(normalizeError(rateLimited).exitCode).toBe(ExitCode.TEMP_FAIL);
+  });
+
+  it("falls back to the status and raw body when the reply carries no envelope", () => {
+    const err = new ApiError({ statusCode: 502, body: "<html>bad gateway</html>", title: "BadGatewayError" });
+    expect(normalizeError(err)).toMatchObject({
+      message: 'BadGatewayError\nStatus code: 502\nBody: "<html>bad gateway</html>"',
+      exitCode: ExitCode.UNAVAILABLE,
+      code: undefined,
+    });
+    expect(normalizeError(new ApiError({ statusCode: 409 })).message).toBe("Status code: 409");
   });
 
   it("falls back gracefully for non-Error values", () => {

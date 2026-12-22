@@ -1,7 +1,6 @@
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Speechify } from "@speechify/api";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,48 +20,40 @@ vi.mock("../auth/session.js", () => ({
 
 vi.mock("../core/client.js", () => ({ createClient: vi.fn(() => fakeClient) }));
 
+import type { StreamRequest } from "../core/client.js";
 import { CliError, ExitCode, NeedsInputError } from "../core/errors.js";
 import { resolveTextInput } from "../io.js";
 import { registerSayCommand } from "./say.js";
 
 const encoder = new TextEncoder();
 
-/** What the fake SDK client will answer with on the next call. */
+/** What the fake client will answer with on the next call. */
 const response = {
   chunks: ["audio-"] as string[],
   headers: {} as Record<string, string>,
-  requests: [] as Speechify.StreamAudioRequest[],
+  requests: [] as Array<{ accept?: string; body: StreamRequest }>,
   speechRequests: [] as unknown[],
 };
 
 const fakeClient = {
-  audio: {
-    // Non-stream POST /v1/audio/speech — one JSON response of base64 audio.
-    speech: async (request: unknown) => {
-      response.speechRequests.push(request);
-      return {
-        audio_data: Buffer.from(response.chunks.join("")).toString("base64"),
-        audio_format: "mp3",
-        billable_characters_count: 5,
-      };
-    },
-    stream: (request: Speechify.StreamAudioRequest) => ({
-      withRawResponse: async () => {
-        response.requests.push(request);
-        return {
-          data: {
-            stream: () =>
-              new ReadableStream<Uint8Array>({
-                start(controller) {
-                  for (const chunk of response.chunks) controller.enqueue(encoder.encode(chunk));
-                  controller.close();
-                },
-              }),
-          },
-          rawResponse: { headers: new Headers(response.headers) },
-        };
+  // Non-stream POST /v1/audio/speech: one JSON response of base64 audio.
+  speech: async (request: unknown) => {
+    response.speechRequests.push(request);
+    return {
+      audio_data: Buffer.from(response.chunks.join("")).toString("base64"),
+      audio_format: "mp3",
+      billable_characters_count: 5,
+    };
+  },
+  stream: async (body: StreamRequest, accept?: string) => {
+    response.requests.push({ accept, body });
+    const audio = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of response.chunks) controller.enqueue(encoder.encode(chunk));
+        controller.close();
       },
-    }),
+    });
+    return new Response(audio, { headers: response.headers });
   },
 };
 
@@ -133,7 +124,7 @@ describe("say --stream", () => {
 
     expect(response.requests).toHaveLength(1);
     expect(response.requests[0]).toMatchObject({
-      Accept: "audio/ogg",
+      accept: "audio/ogg",
       body: {
         input: "hello",
         voice_id: "henry",
@@ -177,7 +168,7 @@ describe("say --stream", () => {
     await run("--stream", "--output-format", "pcm_16000", "--json");
 
     expect(response.requests[0]).toMatchObject({ body: { output_format: "pcm_16000" } });
-    expect(response.requests[0]?.Accept).toBeUndefined();
+    expect(response.requests[0]?.accept).toBeUndefined();
     expect(JSON.parse(stdout)).toMatchObject({
       path: "speech.pcm",
       format: "pcm",

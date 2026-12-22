@@ -10,14 +10,15 @@ vi.mock("../auth/session.js", async (importOriginal) => ({
   resolveAuth: vi.fn().mockResolvedValue({ bearer: "sk_test", baseUrl: "https://api.example", keySource: "flag" }),
 }));
 
-// Fake the transport boundary only: createClient normally builds the real SDK
+// Fake the transport boundary only: createClient normally builds the real HTTP
 // client, so this is where the network stops. core/voices.ts (the mapper and the
 // 404 handling under test) runs for real.
 const { voicesGet } = vi.hoisted(() => ({ voicesGet: vi.fn() }));
 vi.mock("../core/client.js", () => ({
-  createClient: vi.fn(() => ({ voices: { get: voicesGet } })),
+  createClient: vi.fn(() => ({ getVoice: voicesGet })),
 }));
 
+import { ApiError } from "../core/errors.js";
 import { registerVoicesCommand } from "./voices.js";
 
 // Trimmed from a real GET /v1/voices/george response (api.speechify.ai, 2026-08-18).
@@ -162,10 +163,10 @@ describe("voices get — json mode", () => {
     expect(stderr).toBe("");
   });
 
-  it("sends the id as the voice_id path parameter", async () => {
+  it("requests the id it was given", async () => {
     voicesGet.mockResolvedValue(GEORGE_WIRE);
     await runGet(["george", "--json"]);
-    expect(voicesGet).toHaveBeenCalledWith({ voice_id: "george" });
+    expect(voicesGet).toHaveBeenCalledWith("george");
   });
 });
 
@@ -184,9 +185,8 @@ describe("voices get — agent mode", () => {
 
 describe("voices get — not found", () => {
   it("fails with an actionable message and exit 69 rather than the server's bare 'Voice not found.'", async () => {
-    const { SpeechifyError } = await import("@speechify/api");
     voicesGet.mockRejectedValue(
-      new SpeechifyError({
+      new ApiError({
         statusCode: 404,
         body: { error: { code: "voice_not_found", message: "Voice not found." }, request_id: "req_404" },
       }),
