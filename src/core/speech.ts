@@ -12,9 +12,8 @@ export const SPEECH_MODELS = [
   "simba-english",
   "simba-multilingual",
   "simba-3.0",
-  // The recommended Simba 3 model (streaming-native, lower TTFB). English-only
-  // for now — non-English voices 400 until multilingual ships.
-  "simba-3.2",
+  "simba-3.2", // English only
+  "simba-3.5",
 ] as const;
 export type SpeechModel = (typeof SPEECH_MODELS)[number];
 
