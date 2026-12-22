@@ -3,11 +3,9 @@
 // Error origins fold into one NormalizedError shape:
 //   1. CliError        — our own input/config failures (and API failures from the
 //                        raw HTTP client), with an explicit exit code.
-//   2. SpeechifyError  — thrown by @speechify/api; `.statusCode` + `.body` carry
-//                        the standard API envelope { error: { code, message,
-//                        fields }, request_id }.
+//   2. ApiError: an error status from core/client.ts. `.statusCode` + `.body` carry
+//      the standard API envelope { error: { code, message, fields }, request_id }.
 // Anything else degrades to a generic message + exit code 1.
-import { SpeechifyError } from "@speechify/api";
 
 // Exit codes follow BSD sysexits(3) so shell callers and scripts can branch.
 // NEEDS_INPUT (2) is deliberately outside the sysexits range and reserved for
@@ -90,6 +88,29 @@ export class CliError extends Error {
   }
 }
 
+export interface ApiErrorOptions {
+  statusCode: number;
+  /** The parsed JSON envelope, or raw text when the reply was not JSON. */
+  body?: unknown;
+  title?: string;
+}
+
+/** An error status from the API. Its own message is the fallback for a body with no envelope. */
+export class ApiError extends Error {
+  readonly statusCode: number;
+  readonly body?: unknown;
+
+  constructor({ statusCode, body, title }: ApiErrorOptions) {
+    const lines = title ? [title] : [];
+    lines.push(`Status code: ${statusCode}`);
+    if (body != null) lines.push(`Body: ${JSON.stringify(body, undefined, 2)}`);
+    super(lines.join("\n"));
+    this.name = "ApiError";
+    this.statusCode = statusCode;
+    this.body = body;
+  }
+}
+
 export interface NormalizedError {
   message: string;
   exitCode: number;
@@ -142,10 +163,10 @@ export function normalizeError(err: unknown): NormalizedError {
       fields: err.fields,
     };
   }
-  if (err instanceof SpeechifyError) {
+  if (err instanceof ApiError) {
     const envelope = readApiEnvelope(err.body);
     return {
-      message: envelope.message ?? err.message ?? "Speechify API request failed.",
+      message: envelope.message ?? err.message,
       exitCode: exitCodeForStatus(err.statusCode),
       code: envelope.code,
       statusCode: err.statusCode,

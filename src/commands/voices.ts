@@ -1,8 +1,7 @@
 // `speechify voices list` / `voices get` — the voice catalog (built-in + cloned).
-import type { SpeechifyClient } from "@speechify/api";
 import { type Command, Option } from "commander";
 import { resolveAuth } from "../auth/session.js";
-import { createClient } from "../core/client.js";
+import { createClient, type SpeechifyClient } from "../core/client.js";
 import { CliError, ExitCode, type InputField, NeedsInputError } from "../core/errors.js";
 import { filterVoices, getVoice, listVoices, type VoiceDetail, type VoiceFilters } from "../core/voices.js";
 import type { GlobalOptions } from "../options.js";
@@ -28,11 +27,7 @@ async function voicesClient(opts: GlobalOptions): Promise<SpeechifyClient> {
     apiVersion: opts.apiVersion,
     baseUrl: opts.baseUrl,
   });
-  return createClient({
-    bearer: auth.bearer,
-    apiVersion: auth.apiVersion,
-    baseUrl: auth.baseUrl,
-  });
+  return createClient({ bearer: auth.bearer, baseUrl: auth.baseUrl });
 }
 
 /** One "Label: value" line per field, so a human sees every field --json carries. */

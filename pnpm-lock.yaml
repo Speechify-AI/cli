@@ -14,9 +14,6 @@ importers:
       '@napi-rs/keyring':
         specifier: 1.3.0
         version: 1.3.0
-      '@speechify/api':
-        specifier: 4.0.1
-        version: 4.0.1
       '@vercel/detect-agent':
         specifier: 1.2.3
         version: 1.2.3
@@ -661,10 +658,6 @@ packages:
     resolution: {integrity: sha512-BfzEnDJOt9T8M989/lA37EcJgat01wLRnoi5dQf3QzOH7jzpqTAzdDbVfRljVr5r+jzKqpbHeyOfAaXxAd0PAA==}
     cpu: [x64]
     os: [win32]
-
-  '@speechify/api@4.0.1':
-    resolution: {integrity: sha512-OsfZbx4o47kIZ29OmntUj/9J2LYrlntRHfAwZ8uRLCw2gsu5zgQf46yasDgGe9fNgC5XI1+JfJwCweYVs5w+4w==}
-    engines: {node: '>=18.0.0'}
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
@@ -1766,8 +1759,6 @@ snapshots:
 
   '@rollup/rollup-win32-x64-msvc@4.62.2':
     optional: true
-
-  '@speechify/api@4.0.1': {}
 
   '@standard-schema/spec@1.1.0': {}
 

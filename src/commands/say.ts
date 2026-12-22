@@ -10,7 +10,7 @@ import { type Command, Option } from "commander";
 import { PlaybackUnavailableError, playAudio } from "../audio/play.js";
 import { assertBinaryStdout, assertPathAvailable, writeStreamToFile, writeStreamToStdout } from "../audio/sink.js";
 import { resolveAuth } from "../auth/session.js";
-import { createClient } from "../core/client.js";
+import { createClient, type SpeechifyClient } from "../core/client.js";
 import { CliError, ExitCode, type InputField, NeedsInputError } from "../core/errors.js";
 import { resolveTimeoutMs } from "../core/fetchWithTimeout.js";
 import {
@@ -184,11 +184,7 @@ export function registerSayCommand(program: Command): void {
         apiVersion: opts.apiVersion,
         baseUrl: opts.baseUrl,
       });
-      const client = createClient({
-        bearer: auth.bearer,
-        apiVersion: auth.apiVersion,
-        baseUrl: auth.baseUrl,
-      });
+      const client = createClient({ bearer: auth.bearer, baseUrl: auth.baseUrl });
 
       if (opts.stream) {
         await runStream(client, opts, { input, mode, toStdout });
@@ -251,11 +247,11 @@ interface StreamRun {
 
 /**
  * POST /v1/audio/stream: write the audio out as it arrives. The response body is
- * bounded by its own stall timeout (the SDK only bounds time to first response),
+ * bounded by its own stall timeout (the client only bounds time to first response),
  * and the file is only renamed into place once the last chunk lands.
  */
 async function runStream(
-  client: ReturnType<typeof createClient>,
+  client: SpeechifyClient,
   opts: SayOptions,
   { input, mode, toStdout }: StreamRun,
 ): Promise<void> {

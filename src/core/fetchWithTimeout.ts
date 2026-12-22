@@ -1,8 +1,6 @@
 // A single place to bound how long any network call may wait for a response.
-// Every fetch in the CLI (the authed console client, the Firebase/console token
-// exchanges, and the raw `api` passthrough) goes through fetchWithTimeout; the
-// @speechify/api SDK is given the same budget via its own `timeoutInSeconds`
-// (see core/client.ts).
+// The raw `api` passthrough goes through fetchWithTimeout; the typed client applies
+// the same budget to each of its attempts (see core/client.ts).
 //
 // Scope: the budget covers connection + response headers (time-to-first-response).
 // Once headers arrive the timer is cleared, so body reads (`res.json()`/`.text()`)
@@ -25,7 +23,7 @@ export function resolveTimeoutMs(): number {
   return DEFAULT_TIMEOUT_MS;
 }
 
-/** The SDK expresses its budget in seconds; derive it from the same source. */
+/** The typed client's budget: the same source, in whole seconds and never under one. */
 export function resolveTimeoutSeconds(): number {
   return Math.max(1, Math.round(resolveTimeoutMs() / 1000));
 }

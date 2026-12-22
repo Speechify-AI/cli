@@ -280,8 +280,9 @@ Maintainer contact: `developers@speechify.ai`. Security reports: `security@speec
 
 `src/program.ts` assembles the commander command tree (side-effect-free) and
 `src/bin.ts` runs it. `src/auth/session.ts` resolves an API key (flag / env /
-stored) into a single `AuthContext` (the Bearer). `src/core/client.ts` wraps the
-`@speechify/api` SDK for TTS. Commands in `src/commands/` are thin adapters over
+stored) into a single `AuthContext` (the Bearer). `src/core/client.ts` is a small
+typed client that calls the API with the built-in `fetch`, including timeouts,
+retries and pagination. Commands in `src/commands/` are thin adapters over
 `src/core/`; `src/mcp/` relays a local stdio MCP client to the hosted Speechify MCP
 server, forwarding the resolved Bearer upstream. `src/docs/reference.ts` walks the
 command tree to generate the reference docs.

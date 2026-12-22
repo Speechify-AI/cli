@@ -5,17 +5,8 @@
   "url": "https://context7.com/speechify-ai/cli",
   "public_key": "pk_APO3PeuTVigMZ5P69udhE",
   "folders": [],
-  "excludeFolders": [
-    "dist",
-    "node_modules",
-    "verify",
-    ".agents",
-    ".claude",
-    ".github"
-  ],
-  "excludeFiles": [
-    "pnpm-lock.yaml"
-  ],
+  "excludeFolders": ["dist", "node_modules", "verify", ".agents", ".claude", ".github"],
+  "excludeFiles": ["pnpm-lock.yaml"],
   "rules": [
     "Authenticate with a Speechify API key (sk_…); precedence per run is --api-key, then $SPEECHIFY_API_KEY, then the stored key.",
     "The binary is `speechify`; core commands are `login`, `say`, `voices list`/`get`, `api`, and `mcp`.",

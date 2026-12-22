@@ -57,7 +57,7 @@ describe("resolveTimeoutMs", () => {
     expect(resolveTimeoutMs()).toBe(DEFAULT_TIMEOUT_MS);
   });
 
-  it("derives whole seconds for the SDK", () => {
+  it("derives whole seconds for the typed client", () => {
     vi.stubEnv("SPEECHIFY_TIMEOUT_MS", "30000");
     expect(resolveTimeoutSeconds()).toBe(30);
   });

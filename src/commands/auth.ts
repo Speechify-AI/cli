@@ -52,7 +52,7 @@ export function registerAuthCommands(program: Command): void {
       const apiVersion = opts.apiVersion ?? process.env.SPEECHIFY_API_VERSION ?? stored.api_version;
       // Validate the key against the API before storing anything, so a bad key
       // never clobbers a working one.
-      await listVoices(createClient({ bearer: apiKey, baseUrl, apiVersion }));
+      await listVoices(createClient({ bearer: apiKey, baseUrl }));
       await writeConfigFile({ api_key: apiKey, base_url: baseUrl, api_version: apiVersion });
 
       const masked = maskKey(apiKey);
@@ -91,7 +91,7 @@ export function registerAuthCommands(program: Command): void {
       /** --check: one real call against the API with the resolved key. */
       const check = async (): Promise<void> => {
         const auth = await resolveAuth({ apiKey: opts.apiKey, apiVersion: opts.apiVersion, baseUrl: opts.baseUrl });
-        await listVoices(createClient({ bearer: auth.bearer, apiVersion: auth.apiVersion, baseUrl: auth.baseUrl }));
+        await listVoices(createClient({ bearer: auth.bearer, baseUrl: auth.baseUrl }));
       };
 
       const flagKey = opts.apiKey?.trim();
